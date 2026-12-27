@@ -40,4 +40,21 @@ class JadwalMengajar extends Model
     {
         return $this->hasMany(AbsensiGuru::class);
     }
+
+    /**
+     * Urutkan jadwal berdasarkan urutan hari Senin s.d. Minggu (kompatibel MariaDB/MySQL & SQLite).
+     */
+    public function scopeOrderByHari($query)
+    {
+        return $query->orderByRaw("CASE hari
+            WHEN 'Senin' THEN 1
+            WHEN 'Selasa' THEN 2
+            WHEN 'Rabu' THEN 3
+            WHEN 'Kamis' THEN 4
+            WHEN 'Jumat' THEN 5
+            WHEN 'Sabtu' THEN 6
+            WHEN 'Minggu' THEN 7
+            ELSE 8
+        END");
+    }
 }

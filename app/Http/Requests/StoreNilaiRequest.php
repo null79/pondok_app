@@ -83,10 +83,10 @@ class StoreNilaiRequest extends FormRequest
 
             $tingkatId = $jadwal->kurikulum->tingkat_diniyah_id;
 
-            // Valid IDs santri di tingkat ini
-            $validSantriIds = SantriTingkat::where('tingkat_id', $tingkatId)
-                ->where('status', 'aktif')
+            // Valid IDs santri aktif (non-Trash) di tingkat & tahun ajaran jadwal ini
+            $validSantriIds = SantriTingkat::pesertaAktif($tingkatId, $jadwal->tahun_ajaran_id)
                 ->pluck('id')
+                ->map(fn ($id) => (int) $id)
                 ->toArray();
 
             foreach ($this->nilai ?? [] as $santriTingkatId => $value) {

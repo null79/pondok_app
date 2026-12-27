@@ -76,17 +76,20 @@ class StoreAbsensiGuruRequest extends FormRequest
 
             $tingkatId = $jadwal->kurikulum->tingkat_diniyah_id;
 
-            $validSantriIds = SantriTingkat::where('tingkat_id', $tingkatId)
-                ->where('status', 'aktif')
+            $validSantriIds = SantriTingkat::pesertaAktif($tingkatId, $jadwal->tahun_ajaran_id)
                 ->pluck('id')
                 ->map(fn ($id) => (int) $id)
                 ->toArray();
 
-            foreach (array_keys($this->absensi) as $key) {
-                if (! in_array((int) $key, $validSantriIds, true)) {
+            foreach ($this->absensi as $key => $item) {
+                $santriTingkatId = is_array($item) && isset($item['santri_tingkat_id'])
+                    ? (int) $item['santri_tingkat_id']
+                    : (int) $key;
+
+                if (! in_array($santriTingkatId, $validSantriIds, true)) {
                     $validator->errors()->add(
                         'absensi',
-                        'Terdapat santri yang tidak valid untuk tingkat ini (ID: '.$key.').'
+                        'Terdapat santri yang tidak valid untuk tingkat ini (ID: '.$santriTingkatId.').'
                     );
                 }
             }

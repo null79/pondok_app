@@ -2,6 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\AbsensiGuru;
+use App\Models\Guru;
+use App\Models\SantriTingkat;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateAbsensiSantriRequest extends FormRequest
@@ -14,7 +17,7 @@ class UpdateAbsensiSantriRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'absensi' => ['required', 'array'],
+            'absensi' => ['nullable', 'array'],
             'absensi.*.status' => ['required', 'in:hadir,sakit,izin,alpha'],
             'absensi.*.keterangan' => ['nullable', 'string', 'max:255'],
             'tambahan' => ['nullable', 'array'],
@@ -22,6 +25,42 @@ class UpdateAbsensiSantriRequest extends FormRequest
             'tambahan.*.status' => ['required_with:tambahan', 'in:hadir,sakit,izin,alpha'],
             'tambahan.*.keterangan' => ['nullable', 'string', 'max:255'],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            if (empty($this->tambahan)) {
+                return;
+            }
+
+            $absensiGuruId = $this->route('absensiGuruId') ?? $this->route('id');
+            $guru = Guru::where('user_id', session('user_id'))->first();
+
+            $absensiGuru = AbsensiGuru::with('jadwalMengajar.kurikulum')
+                ->whereHas('jadwalMengajar', fn ($q) => $q->where('guru_id', $guru?->id))
+                ->find($absensiGuruId);
+
+            if (! $absensiGuru) {
+                return;
+            }
+
+            $jadwal = $absensiGuru->jadwalMengajar;
+            $validSantriIds = SantriTingkat::pesertaAktif(
+                $jadwal->kurikulum->tingkat_diniyah_id,
+                $jadwal->tahun_ajaran_id
+            )->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+
+            foreach ($this->tambahan as $item) {
+                $stId = (int) ($item['santri_tingkat_id'] ?? 0);
+                if (! in_array($stId, $validSantriIds, true)) {
+                    $validator->errors()->add(
+                        'tambahan',
+                        'Terdapat santri tambahan yang tidak aktif atau tidak valid untuk jadwal ini (ID: '.$stId.').'
+                    );
+                }
+            }
+        });
     }
 
     public function messages(): array

@@ -26,9 +26,11 @@
     @endif
 
     @php
-        $tingkatAktif = $tahunAjaranAktif
+        $tingkatAktif = ($tahunAjaranAktif
             ? $santri->santriTingkat->firstWhere('tahun_ajaran_id', $tahunAjaranAktif->id)
-            : $santri->santriTingkat->firstWhere('status', 'aktif');
+            : null)
+            ?? $santri->santriTingkat->firstWhere('status', 'aktif')
+            ?? $santri->santriTingkat->sortByDesc('id')->first();
     @endphp
 
     <form method="POST" action="{{ route('admin.santri.update', $santri->id) }}" class="bg-white rounded-xl shadow-sm p-6">

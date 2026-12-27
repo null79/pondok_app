@@ -10,7 +10,7 @@
     </div>
 
     {{-- Filter Jadwal --}}
-    <form method="GET" class="mb-6">
+    <form method="GET" class="mb-4">
         <div class="flex items-center gap-3">
             <label class="text-sm font-medium text-gray-700">Jadwal:</label>
             <select name="jadwal_id" onchange="this.form.submit()" class="border rounded-lg px-3 py-2 text-sm">
@@ -23,6 +23,13 @@
             </select>
         </div>
     </form>
+
+    <div class="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-2.5 rounded-lg mb-4 text-xs">
+        <i class="fas fa-calculator mr-1"></i>
+        <strong>Aturan Perhitungan:</strong> Apabila satu jenis ujian diinput pada lebih dari satu tanggal, nilai jenis ujian
+        merupakan <strong>rata-rata</strong> dari seluruh tanggal ujian tersebut (rincian per tanggal ditampilkan di bawah nilai),
+        kemudian dikalikan dengan bobot jenis ujian untuk memperoleh Nilai Akhir.
+    </div>
 
     <div class="bg-white rounded-xl shadow-sm overflow-x-auto">
         <table class="w-full">
@@ -50,9 +57,10 @@
                         $totalBobot = 0;
 
                         foreach ($jenisUjianList as $ju) {
-                            $n = $nilaiSantri->where('jenis_ujian_id', $ju->id)->first();
-                            if ($n) {
-                                $nilaiAkhir += $n->nilai * ($ju->bobot / 100);
+                            $nilaiJenis = $nilaiSantri->where('jenis_ujian_id', $ju->id);
+                            if ($nilaiJenis->isNotEmpty()) {
+                                $rataJenis = round((float) $nilaiJenis->avg('nilai'), 2);
+                                $nilaiAkhir += $rataJenis * ($ju->bobot / 100);
                                 $totalBobot += $ju->bobot;
                             }
                         }
@@ -60,15 +68,25 @@
                         $nilaiAkhir = $totalBobot > 0 ? round($nilaiAkhir, 2) : null;
                     @endphp
                     <tr class="border-b hover:bg-gray-50">
-                        <td class="px-4 py-3 font-medium text-sm sticky left-0 bg-white">{{ $namaSantri }}</td>
+                        <td class="px-4 py-3 font-medium text-sm sticky left-0 bg-white">
+                            {{ $namaSantri }}
+                            @if (! $st->santri || $st->santri->trashed())
+                                <span class="ml-1 px-1.5 py-0.5 text-[10px] bg-gray-200 text-gray-600 rounded">Di Trash</span>
+                            @elseif ($st->status !== 'aktif' || $st->santri->status !== 'aktif')
+                                <span class="ml-1 px-1.5 py-0.5 text-[10px] bg-gray-100 text-gray-600 rounded capitalize">{{ $st->santri->status }}</span>
+                            @endif
+                        </td>
                         <td class="px-4 py-3 text-sm text-gray-500">{{ $nisSantri }}</td>
                         @foreach ($jenisUjianList as $ju)
-                            @php $n = $nilaiSantri->where('jenis_ujian_id', $ju->id)->first(); @endphp
+                            @php
+                                $nilaiJenis = $nilaiSantri->where('jenis_ujian_id', $ju->id)->sortBy('tanggal_ujian');
+                                $rataJenis = $nilaiJenis->isNotEmpty() ? round((float) $nilaiJenis->avg('nilai'), 2) : null;
+                            @endphp
                             <td class="px-4 py-3 text-center">
-                                @if ($n)
+                                @if ($rataJenis !== null)
                                     <div class="flex flex-col items-center">
-                                        <span class="font-semibold text-sm">{{ $n->nilai }}</span>
-                                        @php $huruf = \App\Http\Controllers\Guru\NilaiController::konversiHuruf($n->nilai); @endphp
+                                        <span class="font-semibold text-sm">{{ number_format($rataJenis, 2) }}</span>
+                                        @php $huruf = \App\Http\Controllers\Guru\NilaiController::konversiHuruf($rataJenis); @endphp
                                         <span
                                             class="text-xs px-1.5 py-0.5 rounded
                                 {{ $huruf == 'A'
@@ -82,6 +100,16 @@
                                                 : 'bg-red-100 text-red-700'))) }}">
                                             {{ $huruf }}
                                         </span>
+                                        @if ($nilaiJenis->count() > 1)
+                                            <div class="mt-1 text-[11px] text-gray-500 leading-tight">
+                                                <div class="font-medium text-blue-700">Rata-rata ({{ $nilaiJenis->count() }}x)</div>
+                                                @foreach ($nilaiJenis as $item)
+                                                    <div>{{ $item->tanggal_ujian?->format('d/m/Y') }}: {{ number_format((float) $item->nilai, 2) }}</div>
+                                                @endforeach
+                                            </div>
+                                        @elseif ($nilaiJenis->first()?->tanggal_ujian)
+                                            <span class="mt-0.5 text-[10px] text-gray-400">{{ $nilaiJenis->first()->tanggal_ujian->format('d/m/Y') }}</span>
+                                        @endif
                                     </div>
                                 @else
                                     <span class="text-gray-300 text-xs">-</span>

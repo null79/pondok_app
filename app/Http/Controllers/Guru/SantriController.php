@@ -15,11 +15,13 @@ class SantriController extends Controller
     {
         $guru = Guru::where('user_id', session('user_id'))->firstOrFail();
 
-        $tingkatIds = JadwalMengajar::where('jadwal_mengajar.guru_id', $guru->id)
+        $jadwalAktif = JadwalMengajar::where('jadwal_mengajar.guru_id', $guru->id)
             ->where('jadwal_mengajar.is_active', true)
             ->join('kurikulum', 'jadwal_mengajar.kurikulum_id', '=', 'kurikulum.id')
-            ->pluck('kurikulum.tingkat_diniyah_id')
-            ->unique();
+            ->select('jadwal_mengajar.tahun_ajaran_id', 'kurikulum.tingkat_diniyah_id')
+            ->get();
+
+        $tingkatIds = $jadwalAktif->pluck('tingkat_diniyah_id')->unique();
 
         $tingkatList = TingkatDiniyah::whereIn('id', $tingkatIds)
             ->orderBy('urutan')
@@ -27,11 +29,17 @@ class SantriController extends Controller
 
         $selectedTingkat = $request->tingkat_id ?? $tingkatList->first()?->id;
 
-        $santriList = SantriTingkat::with('santri')
-            ->where('tingkat_id', $selectedTingkat)
-            ->where('status', 'aktif')
-            ->whereHas('santri', fn ($q) => $q->where('status', 'aktif'))
-            ->get();
+        $tahunIdsForTingkat = $jadwalAktif
+            ->filter(fn ($j) => (int) $j->tingkat_diniyah_id === (int) $selectedTingkat)
+            ->pluck('tahun_ajaran_id')
+            ->unique()
+            ->values();
+
+        $santriList = $selectedTingkat
+            ? SantriTingkat::with('santri')
+                ->pesertaAktif($selectedTingkat, $tahunIdsForTingkat)
+                ->get()
+            : collect();
 
         return view('guru.santri.index', compact('tingkatList', 'selectedTingkat', 'santriList'));
     }
@@ -39,7 +47,7 @@ class SantriController extends Controller
     public function show($id)
     {
         $santriTingkat = SantriTingkat::with([
-            'santri',
+            'santri' => fn ($q) => $q->withTrashed(),
             'tingkat',
             'tahunAjaran',
         ])->findOrFail($id);

@@ -20,6 +20,15 @@
         <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">{{ session('error') }}</div>
     @endif
 
+    @if (!empty($tanggalUjianLain) && $tanggalUjianLain->isNotEmpty())
+        <div class="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg mb-4 text-sm">
+            <i class="fas fa-info-circle mr-1"></i>
+            Jenis ujian <strong>{{ $jenisUjian->nama }}</strong> sudah memiliki catatan nilai pada tanggal lain
+            (<strong>{{ $tanggalUjianLain->implode(', ') }}</strong>). Nilai pada beberapa tanggal akan dihitung
+            <strong>rata-ratanya</strong> secara otomatis pada halaman Rekap Nilai.
+        </div>
+    @endif
+
     <form method="POST" action="{{ route('guru.nilai.store') }}">
         @csrf
         <input type="hidden" name="jadwal_id" value="{{ $jadwal->id }}">
@@ -45,15 +54,19 @@
                 </div>
 
                 @forelse($santriList as $st)
+                    @php
+                        $namaSantri = $st->santri?->nama_lengkap ?? 'Santri Terhapus';
+                        $nisSantri = $st->santri?->nis ?? '-';
+                    @endphp
                     <div class="flex flex-col md:flex-row md:items-center gap-3 py-3 border-b last:border-0">
                         <div class="w-8 h-8 bg-[#1e3a5f] rounded-full flex items-center justify-center flex-shrink-0">
                             <span class="text-white text-xs font-bold">
-                                {{ strtoupper(substr($st->santri->nama_lengkap, 0, 1)) }}
+                                {{ strtoupper(substr($namaSantri, 0, 1)) }}
                             </span>
                         </div>
                         <div class="flex-1">
-                            <p class="font-medium text-sm text-gray-800">{{ $st->santri->nama_lengkap }}</p>
-                            <p class="text-xs text-gray-400">NIS: {{ $st->santri->nis }}</p>
+                            <p class="font-medium text-sm text-gray-800">{{ $namaSantri }}</p>
+                            <p class="text-xs text-gray-400">NIS: {{ $nisSantri }}</p>
                         </div>
                         <div class="flex items-center gap-3">
                             <div class="relative">

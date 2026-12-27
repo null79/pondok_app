@@ -169,9 +169,10 @@
                     $totalBobot = 0;
 
                     foreach ($jenisUjianList as $ju) {
-                        $n = $nilaiPerMapel->where('jenis_ujian_id', $ju->id)->first();
-                        if ($n) {
-                            $nilaiAkhir += $n->nilai * ($ju->bobot / 100);
+                        $nilaiJenis = $nilaiPerMapel->where('jenis_ujian_id', $ju->id);
+                        if ($nilaiJenis->isNotEmpty()) {
+                            $rataJenis = round((float) $nilaiJenis->avg('nilai'), 2);
+                            $nilaiAkhir += $rataJenis * ($ju->bobot / 100);
                             $totalBobot += $ju->bobot;
                         }
                     }
@@ -192,8 +193,11 @@
                 <tr>
                     <td>{{ $mapel->nama_mapel }}</td>
                     @foreach ($jenisUjianList as $ju)
-                        @php $n = $nilaiPerMapel->where('jenis_ujian_id', $ju->id)->first(); @endphp
-                        <td>{{ $n ? number_format($n->nilai, 2) : '-' }}</td>
+                        @php
+                            $nilaiJenis = $nilaiPerMapel->where('jenis_ujian_id', $ju->id);
+                            $rataJenis = $nilaiJenis->isNotEmpty() ? round((float) $nilaiJenis->avg('nilai'), 2) : null;
+                        @endphp
+                        <td>{{ $rataJenis !== null ? number_format($rataJenis, 2) : '-' }}</td>
                     @endforeach
                     <td class="bold">{{ number_format($nilaiAkhir, 2) }}</td>
                     <td class="bold">{{ $status }}</td>

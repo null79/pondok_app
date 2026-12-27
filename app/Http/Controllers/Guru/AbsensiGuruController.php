@@ -22,7 +22,7 @@ class AbsensiGuruController extends Controller
         $jadwal = JadwalMengajar::with(['kurikulum.tingkatDiniyah', 'kurikulum.mataPelajaran'])
             ->where('guru_id', $guru->id)
             ->where('is_active', true)
-            ->orderByRaw("FIELD(hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu')")
+            ->orderByHari()
             ->orderBy('jam_mulai')
             ->get();
 
@@ -49,8 +49,7 @@ class AbsensiGuruController extends Controller
 
         $tingkatId = $jadwal->kurikulum->tingkat_diniyah_id;
         $santriList = SantriTingkat::with('santri')
-            ->where('tingkat_id', $tingkatId)
-            ->where('status', 'aktif')
+            ->pesertaAktif($tingkatId, $jadwal->tahun_ajaran_id)
             ->get();
 
         return view('guru.absensi.create', compact(
@@ -61,7 +60,7 @@ class AbsensiGuruController extends Controller
     public function store(StoreAbsensiGuruRequest $request, $jadwalId)
     {
         $guru = Guru::where('user_id', session('user_id'))->firstOrFail();
-        $jadwal = JadwalMengajar::where('guru_id', $guru->id)->findOrFail($jadwalId);
+        $jadwal = JadwalMengajar::with('kurikulum')->where('guru_id', $guru->id)->findOrFail($jadwalId);
 
         try {
             $absensiGuru = DB::transaction(function () use ($request, $jadwal) {
@@ -85,15 +84,32 @@ class AbsensiGuruController extends Controller
                     'keterangan' => $request->keterangan,
                 ]);
 
-                // Simpan absensi santri (hanya jika guru hadir)
+                // Simpan absensi santri aktif (hanya jika guru hadir)
                 if ($request->status === 'hadir' && $request->filled('absensi')) {
-                    foreach ($request->absensi as $data) {
-                        AbsensiSantri::create([
-                            'absensi_guru_id' => $absensiGuru->id,
-                            'santri_tingkat_id' => $data['santri_tingkat_id'],
-                            'status' => $data['status'],
-                            'keterangan' => $data['keterangan'] ?? null,
-                        ]);
+                    $validSantriIds = SantriTingkat::pesertaAktif(
+                        $jadwal->kurikulum->tingkat_diniyah_id,
+                        $jadwal->tahun_ajaran_id
+                    )->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+
+                    foreach ($request->absensi as $key => $data) {
+                        $santriTingkatId = is_array($data) && isset($data['santri_tingkat_id'])
+                            ? (int) $data['santri_tingkat_id']
+                            : (int) $key;
+
+                        if (! in_array($santriTingkatId, $validSantriIds, true)) {
+                            continue;
+                        }
+
+                        AbsensiSantri::updateOrCreate(
+                            [
+                                'absensi_guru_id' => $absensiGuru->id,
+                                'santri_tingkat_id' => $santriTingkatId,
+                            ],
+                            [
+                                'status' => $data['status'],
+                                'keterangan' => $data['keterangan'] ?? null,
+                            ]
+                        );
                     }
                 }
 
@@ -118,11 +134,16 @@ class AbsensiGuruController extends Controller
         $jadwalList = JadwalMengajar::with(['kurikulum.tingkatDiniyah', 'kurikulum.mataPelajaran'])
             ->where('guru_id', $guru->id)
             ->where('is_active', true)
+            ->orderByHari()
+            ->orderBy('jam_mulai')
             ->get();
 
         $selectedJadwal = $request->jadwal_id ?? $jadwalList->first()?->id;
 
-        $rekap = AbsensiGuru::with('absensiSantri.santriTingkat.santri')
+        $rekap = AbsensiGuru::with([
+            'absensiSantri.santriTingkat' => fn ($q) => $q->withTrashed(),
+            'absensiSantri.santriTingkat.santri' => fn ($q) => $q->withTrashed(),
+        ])
             ->where('jadwal_mengajar_id', $selectedJadwal)
             ->orderBy('tanggal', 'desc')
             ->paginate(15);
@@ -137,17 +158,18 @@ class AbsensiGuruController extends Controller
         $absensiGuru = AbsensiGuru::with([
             'jadwalMengajar.kurikulum.tingkatDiniyah',
             'jadwalMengajar.kurikulum.mataPelajaran',
-            'absensiSantri.santriTingkat.santri',
+            'absensiSantri.santriTingkat' => fn ($q) => $q->withTrashed(),
+            'absensiSantri.santriTingkat.santri' => fn ($q) => $q->withTrashed(),
         ])->whereHas('jadwalMengajar', function ($q) use ($guru) {
             $q->where('guru_id', $guru->id);
         })->findOrFail($absensiGuruId);
 
-        $tingkatId = $absensiGuru->jadwalMengajar->kurikulum->tingkat_diniyah_id;
+        $jadwal = $absensiGuru->jadwalMengajar;
+        $tingkatId = $jadwal->kurikulum->tingkat_diniyah_id;
         $santriSudahAbsen = $absensiGuru->absensiSantri->pluck('santri_tingkat_id');
 
         $santriTambahan = SantriTingkat::with('santri')
-            ->where('tingkat_id', $tingkatId)
-            ->where('status', 'aktif')
+            ->pesertaAktif($tingkatId, $jadwal->tahun_ajaran_id)
             ->whereNotIn('id', $santriSudahAbsen)
             ->get();
 
@@ -158,29 +180,43 @@ class AbsensiGuruController extends Controller
     {
         $guru = Guru::where('user_id', session('user_id'))->firstOrFail();
 
-        $absensiGuru = AbsensiGuru::whereHas('jadwalMengajar', function ($q) use ($guru) {
-            $q->where('guru_id', $guru->id);
-        })->findOrFail($absensiGuruId);
+        $absensiGuru = AbsensiGuru::with('jadwalMengajar.kurikulum')
+            ->whereHas('jadwalMengajar', function ($q) use ($guru) {
+                $q->where('guru_id', $guru->id);
+            })->findOrFail($absensiGuruId);
+
+        $jadwal = $absensiGuru->jadwalMengajar;
 
         try {
-            DB::transaction(function () use ($request, $absensiGuru) {
-                // Update absensi santri yang sudah ada
-                foreach ($request->absensi as $absensiSantriId => $data) {
+            DB::transaction(function () use ($request, $absensiGuru, $jadwal) {
+                // Update absensi santri yang belum masuk Trash (riwayat santri di Trash bersifat read-only)
+                foreach ($request->absensi ?? [] as $absensiSantriId => $data) {
                     AbsensiSantri::where('id', $absensiSantriId)
                         ->where('absensi_guru_id', $absensiGuru->id)
+                        ->whereHas('santriTingkat', fn ($q) => $q->whereHas('santri'))
                         ->update([
                             'status' => $data['status'],
                             'keterangan' => $data['keterangan'] ?? null,
                         ]);
                 }
 
-                // Tambah santri yang belum ada
+                // Tambah santri aktif yang belum terabsen
                 if ($request->filled('tambahan')) {
+                    $validSantriIds = SantriTingkat::pesertaAktif(
+                        $jadwal->kurikulum->tingkat_diniyah_id,
+                        $jadwal->tahun_ajaran_id
+                    )->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+
                     foreach ($request->tambahan as $data) {
+                        $santriTingkatId = (int) $data['santri_tingkat_id'];
+                        if (! in_array($santriTingkatId, $validSantriIds, true)) {
+                            continue;
+                        }
+
                         AbsensiSantri::firstOrCreate(
                             [
                                 'absensi_guru_id' => $absensiGuru->id,
-                                'santri_tingkat_id' => $data['santri_tingkat_id'],
+                                'santri_tingkat_id' => $santriTingkatId,
                             ],
                             [
                                 'status' => $data['status'],

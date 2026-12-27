@@ -22,7 +22,8 @@ class NilaiController extends Controller
         $jadwal = JadwalMengajar::with(['kurikulum.tingkatDiniyah', 'kurikulum.mataPelajaran'])
             ->where('guru_id', $guru->id)
             ->where('is_active', true)
-            ->orderByRaw("FIELD(hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu')")
+            ->orderByHari()
+            ->orderBy('jam_mulai')
             ->get();
 
         return view('guru.nilai.index', compact('jadwal'));
@@ -41,8 +42,7 @@ class NilaiController extends Controller
         $jenisUjianList = JenisUjian::all();
 
         $santriList = SantriTingkat::with('santri')
-            ->where('tingkat_id', $jadwal->kurikulum->tingkat_diniyah_id)
-            ->where('status', 'aktif')
+            ->pesertaAktif($jadwal->kurikulum->tingkat_diniyah_id, $jadwal->tahun_ajaran_id)
             ->get();
 
         $nilaiExisting = Nilai::where('kurikulum_id', $jadwal->kurikulum_id)
@@ -51,9 +51,20 @@ class NilaiController extends Controller
             ->whereDate('tanggal_ujian', $request->tanggal_ujian)
             ->pluck('nilai', 'santri_tingkat_id');
 
+        $tanggalUjianLain = Nilai::where('kurikulum_id', $jadwal->kurikulum_id)
+            ->where('jenis_ujian_id', $jenisUjian->id)
+            ->where('guru_id', $guru->id)
+            ->whereDate('tanggal_ujian', '!=', $request->tanggal_ujian)
+            ->orderBy('tanggal_ujian')
+            ->get()
+            ->pluck('tanggal_ujian')
+            ->map(fn ($tgl) => $tgl->format('d M Y'))
+            ->unique()
+            ->values();
+
         return view('guru.nilai.create', compact(
             'jadwal', 'jenisUjian', 'jenisUjianList',
-            'santriList', 'nilaiExisting'
+            'santriList', 'nilaiExisting', 'tanggalUjianLain'
         ));
     }
 
@@ -71,18 +82,25 @@ class NilaiController extends Controller
                         continue;
                     }
 
-                    Nilai::updateOrCreate(
-                        [
+                    $existingNilai = Nilai::where('santri_tingkat_id', $santriTingkatId)
+                        ->where('kurikulum_id', $jadwal->kurikulum_id)
+                        ->where('jenis_ujian_id', $request->jenis_ujian_id)
+                        ->where('guru_id', $guru->id)
+                        ->whereDate('tanggal_ujian', $request->tanggal_ujian)
+                        ->first();
+
+                    if ($existingNilai) {
+                        $existingNilai->update(['nilai' => $nilaiAngka]);
+                    } else {
+                        Nilai::create([
                             'santri_tingkat_id' => $santriTingkatId,
                             'kurikulum_id' => $jadwal->kurikulum_id,
                             'jenis_ujian_id' => $request->jenis_ujian_id,
                             'tanggal_ujian' => $request->tanggal_ujian,
                             'guru_id' => $guru->id,
-                        ],
-                        [
                             'nilai' => $nilaiAngka,
-                        ]
-                    );
+                        ]);
+                    }
                 }
             });
         } catch (\Exception $e) {
@@ -102,6 +120,8 @@ class NilaiController extends Controller
         $jadwalList = JadwalMengajar::with(['kurikulum.tingkatDiniyah', 'kurikulum.mataPelajaran'])
             ->where('guru_id', $guru->id)
             ->where('is_active', true)
+            ->orderByHari()
+            ->orderBy('jam_mulai')
             ->get();
 
         $selectedJadwal = $request->jadwal_id ?? $jadwalList->first()?->id;
@@ -112,22 +132,36 @@ class NilaiController extends Controller
                 ->with('error', 'Anda belum memiliki jadwal mengajar aktif.');
         }
 
-        // FIX: scope ke guru_id
+        // Scope ke guru_id
         $jadwal = JadwalMengajar::with(['kurikulum.tingkatDiniyah', 'kurikulum.mataPelajaran'])
             ->where('guru_id', $guru->id)
             ->findOrFail($selectedJadwal);
 
         $jenisUjianList = JenisUjian::all();
 
-        $santriList = SantriTingkat::with('santri')
-            ->where('tingkat_id', $jadwal->kurikulum->tingkat_diniyah_id)
-            ->where('status', 'aktif')
-            ->get();
-
         $nilaiData = Nilai::where('kurikulum_id', $jadwal->kurikulum_id)
             ->where('guru_id', $guru->id)
+            ->whereHas('santriTingkat', fn ($q) => $q->withTrashed()->where('tahun_ajaran_id', $jadwal->tahun_ajaran_id))
+            ->orderBy('tanggal_ujian')
+            ->orderBy('id')
             ->get()
             ->groupBy('santri_tingkat_id');
+
+        $recordedSantriIds = $nilaiData->keys();
+
+        $santriList = SantriTingkat::with(['santri' => fn ($q) => $q->withTrashed()])
+            ->where('tingkat_id', $jadwal->kurikulum->tingkat_diniyah_id)
+            ->where('tahun_ajaran_id', $jadwal->tahun_ajaran_id)
+            ->where(function ($q) use ($recordedSantriIds) {
+                $q->where(function ($active) {
+                    $active->where('status', 'aktif')
+                        ->whereHas('santri', fn ($s) => $s->where('status', 'aktif'));
+                });
+                if ($recordedSantriIds->isNotEmpty()) {
+                    $q->orWhereIn('id', $recordedSantriIds);
+                }
+            })
+            ->get();
 
         return view('guru.nilai.rekap', compact(
             'jadwalList', 'selectedJadwal', 'jadwal',

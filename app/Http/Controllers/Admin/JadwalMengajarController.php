@@ -34,7 +34,7 @@ class JadwalMengajarController extends Controller
                         );
                 })
             )
-            ->orderByRaw("FIELD(hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu')")
+            ->orderByHari()
             ->orderBy('jam_mulai')
             ->get();
 

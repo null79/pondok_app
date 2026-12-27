@@ -45,31 +45,50 @@
             </div>
 
             @forelse($absensiGuru->absensiSantri as $as)
-                <div class="flex flex-col md:flex-row md:items-center gap-3 py-3 border-b last:border-0">
-                    <div class="w-8 h-8 bg-[#1e3a5f] rounded-full flex items-center justify-center flex-shrink-0">
+                @php
+                    $santriRef = $as->santriTingkat?->santri;
+                    $isReadOnly = ! $santriRef || $santriRef->trashed() || $as->santriTingkat?->trashed();
+                    $namaSantri = $santriRef?->nama_lengkap ?? 'Santri Terhapus';
+                    $nisSantri = $santriRef?->nis ?? '-';
+                @endphp
+                <div class="flex flex-col md:flex-row md:items-center gap-3 py-3 border-b last:border-0 {{ $isReadOnly ? 'bg-gray-50/80 opacity-80 px-2 rounded' : '' }}">
+                    <div class="w-8 h-8 {{ $isReadOnly ? 'bg-gray-400' : 'bg-[#1e3a5f]' }} rounded-full flex items-center justify-center flex-shrink-0">
                         <span class="text-white text-xs font-bold">
-                            {{ strtoupper(substr($as->santriTingkat->santri->nama_lengkap, 0, 1)) }}
+                            {{ strtoupper(substr($namaSantri, 0, 1)) }}
                         </span>
                     </div>
                     <div class="flex-1">
-                        <p class="font-medium text-sm text-gray-800">{{ $as->santriTingkat->santri->nama_lengkap }}</p>
-                        <p class="text-xs text-gray-400">NIS: {{ $as->santriTingkat->santri->nis }}</p>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <p class="font-medium text-sm text-gray-800">{{ $namaSantri }}</p>
+                            @if ($isReadOnly)
+                                <span class="px-2 py-0.5 text-[11px] bg-gray-200 text-gray-600 rounded-full font-medium">
+                                    Di Trash (Read-only)
+                                </span>
+                            @endif
+                        </div>
+                        <p class="text-xs text-gray-400">NIS: {{ $nisSantri }}</p>
                     </div>
                     <div class="flex gap-3 flex-wrap">
                         @foreach (['hadir' => 'green', 'sakit' => 'blue', 'izin' => 'yellow', 'alpha' => 'red'] as $val => $color)
-                            <label class="flex items-center gap-1 text-xs cursor-pointer">
-                                <input type="radio" name="absensi[{{ $as->id }}][status]"
-                                    value="{{ $val }}" class="santri-status accent-{{ $color }}-600"
-                                    {{ $as->status == $val ? 'checked' : '' }}>
+                            <label class="flex items-center gap-1 text-xs {{ $isReadOnly ? 'cursor-not-allowed' : 'cursor-pointer' }}">
+                                <input type="radio"
+                                    @if (! $isReadOnly) name="absensi[{{ $as->id }}][status]" @endif
+                                    value="{{ $val }}"
+                                    class="{{ $isReadOnly ? '' : 'santri-status' }} accent-{{ $color }}-600"
+                                    {{ $as->status == $val ? 'checked' : '' }}
+                                    {{ $isReadOnly ? 'disabled' : '' }}>
                                 <span
                                     class="text-{{ $color }}-700 font-medium capitalize">{{ ucfirst($val) }}</span>
                             </label>
                         @endforeach
                     </div>
                     <div class="md:w-48">
-                        <input type="text" name="absensi[{{ $as->id }}][keterangan]"
-                            value="{{ $as->keterangan }}" class="w-full border rounded px-2 py-1 text-xs text-gray-600"
-                            placeholder="Keterangan...">
+                        <input type="text"
+                            @if (! $isReadOnly) name="absensi[{{ $as->id }}][keterangan]" @endif
+                            value="{{ $as->keterangan }}"
+                            class="w-full border rounded px-2 py-1 text-xs text-gray-600 {{ $isReadOnly ? 'bg-gray-100 cursor-not-allowed' : '' }}"
+                            placeholder="Keterangan..."
+                            {{ $isReadOnly ? 'disabled readonly' : '' }}>
                     </div>
                 </div>
             @empty

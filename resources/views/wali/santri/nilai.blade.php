@@ -51,9 +51,10 @@
                             $nilaiAkhir = 0;
                             $totalBobot = 0;
                             foreach ($jenisUjianList as $ju) {
-                                $n = $nilaiPerMapel->where('jenis_ujian_id', $ju->id)->first();
-                                if ($n) {
-                                    $nilaiAkhir += $n->nilai * ($ju->bobot / 100);
+                                $nilaiJenis = $nilaiPerMapel->where('jenis_ujian_id', $ju->id);
+                                if ($nilaiJenis->isNotEmpty()) {
+                                    $rataJenis = round((float) $nilaiJenis->avg('nilai'), 2);
+                                    $nilaiAkhir += $rataJenis * ($ju->bobot / 100);
                                     $totalBobot += $ju->bobot;
                                 }
                             }
@@ -62,11 +63,14 @@
                         <tr class="border-b hover:bg-gray-50">
                             <td class="px-4 py-3 font-medium text-sm">{{ $namaMapel }}</td>
                             @foreach ($jenisUjianList as $ju)
-                                @php $n = $nilaiPerMapel->where('jenis_ujian_id', $ju->id)->first(); @endphp
+                                @php
+                                    $nilaiJenis = $nilaiPerMapel->where('jenis_ujian_id', $ju->id);
+                                    $rataJenis = $nilaiJenis->isNotEmpty() ? round((float) $nilaiJenis->avg('nilai'), 2) : null;
+                                @endphp
                                 <td class="px-4 py-3 text-center">
-                                    @if ($n)
-                                        @php $huruf = \App\Http\Controllers\Guru\NilaiController::konversiHuruf($n->nilai); @endphp
-                                        <span class="font-semibold text-sm">{{ $n->nilai }}</span>
+                                    @if ($rataJenis !== null)
+                                        @php $huruf = \App\Http\Controllers\Guru\NilaiController::konversiHuruf($rataJenis); @endphp
+                                        <span class="font-semibold text-sm">{{ number_format($rataJenis, 2) }}</span>
                                         <span
                                             class="ml-1 text-xs px-1.5 py-0.5 rounded
                             {{ $huruf == 'A'

@@ -40,4 +40,22 @@ class SantriTingkat extends Model
     {
         return $this->hasMany(AbsensiSantri::class);
     }
+
+    /**
+     * Filter peserta kelas yang masih aktif pada tingkat & tahun ajaran terkait,
+     * memiliki profil santri berstatus aktif, dan tidak berada di Trash (soft delete).
+     */
+    public function scopePesertaAktif($query, $tingkatId, $tahunAjaranId = null)
+    {
+        return $query->where('tingkat_id', $tingkatId)
+            ->when($tahunAjaranId !== null, function ($q) use ($tahunAjaranId) {
+                if (is_iterable($tahunAjaranId)) {
+                    $q->whereIn('tahun_ajaran_id', $tahunAjaranId);
+                } else {
+                    $q->where('tahun_ajaran_id', $tahunAjaranId);
+                }
+            })
+            ->where('status', 'aktif')
+            ->whereHas('santri', fn ($q) => $q->where('status', 'aktif'));
+    }
 }

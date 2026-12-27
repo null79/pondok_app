@@ -35,10 +35,10 @@
             <tbody>
                 @forelse($santriList as $st)
                     <tr class="border-b hover:bg-gray-50">
-                        <td class="px-6 py-3 font-medium text-sm">{{ $st->santri->nama_lengkap }}</td>
-                        <td class="px-6 py-3 text-sm text-gray-500">{{ $st->santri->nis }}</td>
+                        <td class="px-6 py-3 font-medium text-sm">{{ $st->santri?->nama_lengkap ?? '-' }}</td>
+                        <td class="px-6 py-3 text-sm text-gray-500">{{ $st->santri?->nis ?? '-' }}</td>
                         <td class="px-6 py-3 text-sm text-gray-500">
-                            {{ $st->santri->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }}
+                            {{ $st->santri?->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }}
                         </td>
                         <td class="px-6 py-3">
                             <span class="px-2 py-1 text-xs bg-green-100 text-green-700 rounded-full font-semibold">

@@ -70,30 +70,68 @@ class SantriController extends Controller
                     ? now()->toDateString()
                     : null;
 
-                if ($tahunAjaran) {
-                    if ($request->filled('tingkat_id')) {
-                        $santriTingkat = SantriTingkat::firstOrNew([
-                            'santri_id'       => $santri->id,
-                            'tahun_ajaran_id' => $tahunAjaran->id,
-                        ]);
-
-                        $santriTingkat->tingkat_id      = $request->tingkat_id;
-                        $santriTingkat->status          = $statusSantri;
-                        $santriTingkat->tanggal_selesai = $tanggalSelesai;
-
-                        if (! $santriTingkat->exists) {
-                            $santriTingkat->tanggal_mulai = now()->toDateString();
-                        }
-
-                        $santriTingkat->save();
-                    } elseif ($statusSantri !== 'aktif') {
-                        SantriTingkat::where('santri_id', $santri->id)
-                            ->where('tahun_ajaran_id', $tahunAjaran->id)
-                            ->update([
+                if ($statusSantri !== 'aktif') {
+                    // Sinkronkan seluruh riwayat tingkat yang masih aktif (termasuk tahun ajaran sebelumnya)
+                    // menjadi lulus/keluar tanpa menghapus data historis absensi & nilai.
+                    SantriTingkat::where('santri_id', $santri->id)
+                        ->where('status', 'aktif')
+                        ->get()
+                        ->each(function (SantriTingkat $st) use ($statusSantri, $tanggalSelesai) {
+                            $st->update([
                                 'status'          => $statusSantri,
-                                'tanggal_selesai' => $tanggalSelesai,
+                                'tanggal_selesai' => $st->tanggal_selesai ?? $tanggalSelesai,
                             ]);
+                        });
+
+                    if ($tahunAjaran && $request->filled('tingkat_id')) {
+                        $existingTahunAktif = SantriTingkat::where('santri_id', $santri->id)
+                            ->where('tahun_ajaran_id', $tahunAjaran->id)
+                            ->first();
+
+                        if ($existingTahunAktif) {
+                            $existingTahunAktif->update([
+                                'tingkat_id'      => $request->tingkat_id,
+                                'status'          => $statusSantri,
+                                'tanggal_selesai' => $existingTahunAktif->tanggal_selesai ?? $tanggalSelesai,
+                            ]);
+                        } elseif (! SantriTingkat::where('santri_id', $santri->id)->exists()) {
+                            SantriTingkat::create([
+                                'santri_id'       => $santri->id,
+                                'tahun_ajaran_id' => $tahunAjaran->id,
+                                'tingkat_id'      => $request->tingkat_id,
+                                'tanggal_mulai'   => now()->toDateString(),
+                                'tanggal_selesai' => $tanggalSelesai,
+                                'status'          => $statusSantri,
+                            ]);
+                        }
                     }
+                } elseif ($tahunAjaran && $request->filled('tingkat_id')) {
+                    // Tutup riwayat tingkat aktif pada tahun ajaran lama saat santri aktif di tahun ajaran baru
+                    SantriTingkat::where('santri_id', $santri->id)
+                        ->where('tahun_ajaran_id', '!=', $tahunAjaran->id)
+                        ->where('status', 'aktif')
+                        ->get()
+                        ->each(function (SantriTingkat $st) {
+                            $st->update([
+                                'status'          => 'lulus',
+                                'tanggal_selesai' => $st->tanggal_selesai ?? now()->toDateString(),
+                            ]);
+                        });
+
+                    $santriTingkat = SantriTingkat::firstOrNew([
+                        'santri_id'       => $santri->id,
+                        'tahun_ajaran_id' => $tahunAjaran->id,
+                    ]);
+
+                    $santriTingkat->tingkat_id      = $request->tingkat_id;
+                    $santriTingkat->status          = 'aktif';
+                    $santriTingkat->tanggal_selesai = null;
+
+                    if (! $santriTingkat->exists) {
+                        $santriTingkat->tanggal_mulai = now()->toDateString();
+                    }
+
+                    $santriTingkat->save();
                 }
             });
         } catch (\Exception $e) {
